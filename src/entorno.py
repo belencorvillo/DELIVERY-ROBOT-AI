@@ -30,6 +30,12 @@ from escena import (construir_escena_pick, construir_escena_reparto,construir_es
 from robot import Base, Brazo
 from peatones import generar_peatones, mover_peatones
 
+
+# LiDAR 2D: un rayo cada grado, en un plano horizontal a la altura de las espinillas
+LIDAR_RAYOS = 360
+LIDAR_ALTURA = 0.3      # m sobre el suelo (por debajo de la cesta y del brazo)
+LIDAR_ALCANCE = 6.0     # m: mas alla no ve nada
+
 def region_principal(mascara):
     """Se queda con la region conectada principal de la mascara, quitando los pixeles
     sueltos de ruido que deja el renderizado."""
@@ -167,6 +173,42 @@ class Entorno:
         u = x * focal / d + self.ancho / 2 - 0.5
         v = -y * focal / d + self.alto / 2 - 0.5
         return u, v
+    def lidar(self):
+        """LiDAR 2D de 360 grados montado en el centro del robot.
+        Devuelve (angulos, distancias): angulos en ejes del robot (0 = delante, positivo = a la
+        izquierda, en radianes) y la distancia en metros a lo primero que toca cada rayo
+        (LIDAR_ALCANCE si no toca nada)."""
+        if not hasattr(self, "_lidar_angulos"):
+            self._lidar_angulos = np.linspace(-np.pi, np.pi, LIDAR_RAYOS, endpoint=False)
+            self._lidar_cuerpo = self.modelo.body("robot/base_link").id
+        x, y, th = self.base.pose()
+        globales = th + self._lidar_angulos
+        direcciones = np.column_stack([np.cos(globales), np.sin(globales),
+                                       np.zeros(LIDAR_RAYOS)]).ravel()
+        tocado = np.zeros(LIDAR_RAYOS, dtype=np.int32)
+        distancias = np.zeros(LIDAR_RAYOS)
+        mujoco.mj_multiRay(self.modelo, self.datos, np.array([x, y, LIDAR_ALTURA]), direcciones,
+                           None, 1, self._lidar_cuerpo, tocado, distancias, None,
+                           LIDAR_RAYOS, LIDAR_ALCANCE)
+        distancias[tocado < 0] = LIDAR_ALCANCE        # rayos que no tocan nada
+        return self._lidar_angulos.copy(), distancias
+
+    def dibujar(self, grupos):
+        """Dibuja puntos en el visor (no afecta a la simulacion ni a las camaras).
+        grupos: lista de (puntos, color, radio); puntos = lista de (x, y, z). Borra lo anterior."""
+        if self._visor is None:
+            return
+        with self._visor.lock():
+            escena = self._visor.user_scn
+            escena.ngeom = 0
+            for puntos, color, radio in grupos:
+                for p in puntos:
+                    if escena.ngeom >= escena.maxgeom:
+                        return
+                    mujoco.mjv_initGeom(escena.geoms[escena.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE,
+                                        np.array([radio, 0, 0]), np.asarray(p, dtype=float),
+                                        np.eye(3).ravel(), np.asarray(color, dtype=np.float32))
+                    escena.ngeom += 1
 
 
     def posicion_cesta(self):
