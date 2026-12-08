@@ -28,6 +28,13 @@ import numpy as np
 from escena import (construir_escena_pick, construir_escena_reparto,construir_escena_completa, colocar_robot,
                     PUNTO_RECOGIDA, distancia_entrega)
 from robot import Base, Brazo
+from peatones import generar_peatones, mover_peatones
+
+
+# LiDAR 2D: un rayo cada grado, en un plano horizontal a la altura de las espinillas
+LIDAR_RAYOS = 360
+LIDAR_ALTURA = 0.3      # m sobre el suelo (por debajo de la cesta y del brazo)
+LIDAR_ALCANCE = 6.0     # m: mas alla no ve nada
 
 def region_principal(mascara):
     """Se queda con la region conectada principal de la mascara, quitando los pixeles
@@ -56,16 +63,20 @@ def region_principal(mascara):
 
 
 class Entorno:
-    def __init__(self, escena, semilla=0, visor=False, ancho=640, alto=480):
-        """escena: "pick", "reparto" o "completa". visor=True abre la ventana y va a velocidad real."""
+    def __init__(self, escena, semilla=0, visor=False, ancho=640, alto=480, peatones=0):
+        """escena: "pick", "reparto" o "completa". visor=True abre la ventana y va a velocidad real.
+        peatones: cuantos peatones cruzan la calle (solo en "reparto" y "completa")."""
         self.escena = escena
         self.semilla = semilla
+        if peatones and escena == "pick":
+            raise ValueError('La escena "pick" no tiene calle: los peatones van en "reparto" o "completa"')
+        self.peatones = generar_peatones(semilla, peatones) if peatones else []
         if escena == "pick":
             self.modelo, self.paquetes = construir_escena_pick(semilla)
         elif escena == "reparto":
-            self.modelo, self.casas, self.paquete = construir_escena_reparto(semilla)
+            self.modelo, self.casas, self.paquete = construir_escena_reparto(semilla, peatones=self.peatones)
         elif escena == "completa":
-            self.modelo, self.paquetes, self.casas = construir_escena_completa(semilla)
+            self.modelo, self.paquetes, self.casas = construir_escena_completa(semilla, peatones=self.peatones)
         else:
             raise ValueError(f"Escena desconocida: {escena}")
 
@@ -85,7 +96,10 @@ class Entorno:
         self.base.parar()
         self.brazo.objetivo, self.brazo.cola = None, []
         for _ in range(250):  # medio segundo para que todo se asiente
+            mover_peatones(self.modelo, self.datos, self.peatones, self.datos.time)
             mujoco.mj_step(self.modelo, self.datos)
+        mover_peatones(self.modelo, self.datos, self.peatones, self.datos.time)
+        mujoco.mj_forward(self.modelo, self.datos)
         self._inicio_real = time.time() - self.datos.time
         if self._visor is not None:
             self._visor.sync()   # que el visor muestre ya al robot en su sitio
@@ -95,6 +109,7 @@ class Entorno:
         for _ in range(n):
             self.base.paso()
             self.brazo.paso()
+            mover_peatones(self.modelo, self.datos, self.peatones, self.datos.time)
             mujoco.mj_step(self.modelo, self.datos)
         if self._visor is not None:
             self._visor.sync()
@@ -158,6 +173,42 @@ class Entorno:
         u = x * focal / d + self.ancho / 2 - 0.5
         v = -y * focal / d + self.alto / 2 - 0.5
         return u, v
+    def lidar(self):
+        """LiDAR 2D de 360 grados montado en el centro del robot.
+        Devuelve (angulos, distancias): angulos en ejes del robot (0 = delante, positivo = a la
+        izquierda, en radianes) y la distancia en metros a lo primero que toca cada rayo
+        (LIDAR_ALCANCE si no toca nada)."""
+        if not hasattr(self, "_lidar_angulos"):
+            self._lidar_angulos = np.linspace(-np.pi, np.pi, LIDAR_RAYOS, endpoint=False)
+            self._lidar_cuerpo = self.modelo.body("robot/base_link").id
+        x, y, th = self.base.pose()
+        globales = th + self._lidar_angulos
+        direcciones = np.column_stack([np.cos(globales), np.sin(globales),
+                                       np.zeros(LIDAR_RAYOS)]).ravel()
+        tocado = np.zeros(LIDAR_RAYOS, dtype=np.int32)
+        distancias = np.zeros(LIDAR_RAYOS)
+        mujoco.mj_multiRay(self.modelo, self.datos, np.array([x, y, LIDAR_ALTURA]), direcciones,
+                           None, 1, self._lidar_cuerpo, tocado, distancias, None,
+                           LIDAR_RAYOS, LIDAR_ALCANCE)
+        distancias[tocado < 0] = LIDAR_ALCANCE        # rayos que no tocan nada
+        return self._lidar_angulos.copy(), distancias
+
+    def dibujar(self, grupos):
+        """Dibuja puntos en el visor (no afecta a la simulacion ni a las camaras).
+        grupos: lista de (puntos, color, radio); puntos = lista de (x, y, z). Borra lo anterior."""
+        if self._visor is None:
+            return
+        with self._visor.lock():
+            escena = self._visor.user_scn
+            escena.ngeom = 0
+            for puntos, color, radio in grupos:
+                for p in puntos:
+                    if escena.ngeom >= escena.maxgeom:
+                        return
+                    mujoco.mjv_initGeom(escena.geoms[escena.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE,
+                                        np.array([radio, 0, 0]), np.asarray(p, dtype=float),
+                                        np.eye(3).ravel(), np.asarray(color, dtype=np.float32))
+                    escena.ngeom += 1
 
 
     def posicion_cesta(self):
@@ -203,6 +254,14 @@ class Entorno:
             etiqueta["mascara"] = mascara
             visibles.append(etiqueta)
         return imagen, visibles
+
+    def distancia_a_peatones(self):
+        """Distancia en el suelo (m) del centro del robot al peaton mas cercano (inf si no hay).
+        SOLO para evaluar: la logica tiene que detectarlos con sus sensores."""
+        robot = self.datos.body("robot/base_link").xpos[:2]
+        distancias = [np.linalg.norm(self.datos.body(p["nombre"] + "/torso").xpos[:2] - robot)
+                      for p in self.peatones]
+        return float(min(distancias)) if distancias else float("inf")
 
     def distancia_entrega(self, casa, paquete="paquete_carga"):
         """A cuantos metros esta un paquete del punto de entrega de una casa (numero 0-5)."""

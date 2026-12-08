@@ -18,6 +18,7 @@ import numpy as np
 
 from escena import PUNTO_RECOGIDA
 from robot import BRAZO_LISTO
+from navegacion_reactiva import navegar_reactivo
 
 Y_CALLE = -0.6          # linea central de la calle
 DISTANCIA_PUERTA = 0.5  # el robot se para con el punto de entrega 0.5 m por delante
@@ -39,24 +40,11 @@ def ajustar_angulo(a):
     return (a + np.pi) % (2 * np.pi) - np.pi
 
 
-def navegar_a(env, x, y, th, tolerancia=0.03, segundos_max=60):
-    """Lleva la base a (x, y, th) del mundo en linea recta (la base se mueve en cualquier direccion).
-    Control proporcional: cuanto mas lejos esta, mas rapido va (hasta el maximo)."""
-    inicio = env.tiempo
-    while env.abierto() and env.tiempo - inicio < segundos_max:
-        px, py, pth = env.base.pose()
-        ex, ey, eth = x - px, y - py, ajustar_angulo(th - pth)
-        if np.hypot(ex, ey) < tolerancia and abs(eth) < 0.03:
-            break
-        vx_mundo, vy_mundo = 1.5 * ex, 1.5 * ey
-        # Pasar la velocidad de ejes del mundo a ejes del robot
-        vx = np.cos(pth) * vx_mundo + np.sin(pth) * vy_mundo
-        vy = -np.sin(pth) * vx_mundo + np.cos(pth) * vy_mundo
-        env.base.mover(vx, vy, 2.0 * eth)
-        env.paso(5)
-    env.base.parar()
-    env.paso(100)
-
+def navegar_a(env, x, y, th, tolerancia=0.03, segundos_max=120):
+    """Lleva la base a (x, y, th) del mundo en linea recta (la base se mueve en cualquier direccion),
+    esquivando y cediendo el paso a las personas que vea el LiDAR (ver navegacion_reactiva.py).
+    Sin personas cerca se comporta como un control proporcional normal."""
+    navegar_reactivo(env, x, y, th, tolerancia, segundos_max)
 
 def giro_de(cuerpo):
     """Giro (alrededor del eje vertical) de un cuerpo de la simulacion."""

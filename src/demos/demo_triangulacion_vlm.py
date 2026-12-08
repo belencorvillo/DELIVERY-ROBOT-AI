@@ -5,6 +5,10 @@ Uso:
   python src/demo_triangulacion_vlm.py 3 azul --forma caja --sin-coger
   python src/demo_triangulacion_vlm.py 3 --modelo qwen2.5vl:7b --sin-visor --no-mostrar
 """
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # para importar desde src/
+
 import argparse
 import os
 
@@ -56,7 +60,7 @@ def _evaluar_contra_verdad(punto_calc, verdad_inicial):
 
 def main():
     if not os.path.isdir("escenas"):
-        raiz_repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        raiz_repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         if os.path.isdir(os.path.join(raiz_repo, "escenas")):
             os.chdir(raiz_repo)
 

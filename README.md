@@ -41,8 +41,9 @@ Comprobar con `ollama list`. Se puede usar otro modelo con `--modelo nombre`.
 **Prueba rápida:**
 
 ```powershell
-python src/main.py 3              # con el VLM (necesita Ollama abierto)
-python src/main.py 3 --trampas    # sin Ollama: percepción perfecta con trampas.py
+python src/main.py 3                 # con el VLM y 5 peatones (necesita Ollama abierto)
+python src/main.py 3 --peatones 0    # sin peatones
+python src/main.py 3 --trampas       # sin Ollama: percepción perfecta con trampas.py
 ```
 
 ## Arquitectura
@@ -77,12 +78,18 @@ python src/main.py 3 --trampas    # sin Ollama: percepción perfecta con trampas
   respuesta al simulador (percepción perfecta). Se usa con `python src/main.py --trampas` para
   hacer demos sin Ollama y como referencia al evaluar. Además tiene utilidades que usan las
   versiones de verdad (navegar, esperar al brazo, cesta…).
+- **Peatones y navegación reactiva:** con `--peatones N` hay personas que cruzan la calle y
+  pasean por las aceras. El robot las ve con un **LiDAR 2D** (`obstaculos.py`), distingue
+  personas de paredes con el **mapa**, sigue a cada una para estimar su velocidad y decide con
+  **normas** (ceder el paso antes de los pasos de cebra, emergencia) y un **campo de potencial**
+  (`navegacion_reactiva.py`). `trampas.navegar_a` usa esta navegación, así que todo el proyecto
+  esquiva peatones.
 
 ## Estructura
 
 | Carpeta / archivo | Qué hay |
 |---|---|
-| `assets/` | Piezas en XML: `mundo.xml` (suelo, luz), `zona_paquetes.xml` (tablón, cámara cenital, punto de recogida), `urbanizacion.xml` (calle, aceras, cámara aérea), `casa.xml` (casa modelo), `tidybot/` (robot, de MuJoCo Menagerie) |
+| `assets/` | Piezas en XML: `mundo.xml` (suelo, luz), `zona_paquetes.xml` (tablón, cámara cenital, punto de recogida), `urbanizacion.xml` (calle, aceras, cámara aérea), `casa.xml` (casa modelo), `peaton.xml` (peatón), `tidybot/` (robot, de MuJoCo Menagerie) |
 | `escenas/` | `escena_pick.xml`, `escena_reparto.xml`, `escena_completa.xml` |
 | `src/paquetes.py` | Genera los 6 paquetes aleatorios (color, forma, tamaño) con semilla |
 | `src/escena.py` | Monta las escenas: paquetes, casas (colores barajados), robot con cesta y cámara frontal |
@@ -96,7 +103,13 @@ python src/main.py 3 --trampas    # sin Ollama: percepción perfecta con trampas
 | `src/trampas.py` | Versiones trampa del contrato (modo `--trampas`) + utilidades reutilizables |
 | `src/main.py` | Programa principal: chat + orquestador (con VLM o con `--trampas`) |
 | `src/demo_*.py`, `src/ver_*.py`, `src/ejemplo_entorno.py` | Demos y ejemplos (ver tabla de demos) |
+| `src/peatones.py` | Peatones: 2 cruzan por el primer paso de cebra y el resto pasean al azar por las aceras (semilla) |
+| `src/obstaculos.py` | Percepción con el LiDAR: puntos → objetos → "fijo" (casas del mapa) o "móvil" (personas) |
+| `src/navegacion_reactiva.py` | Navegación que cede el paso y esquiva personas (normas + campo de potencial) |
+| `src/evaluar_peatones.py` | Evaluación sin/con navegación reactiva en muchas semillas (choques, distancia, tiempo) |
+| `src/demos/` | Demos y ejemplos (ver tabla de demos) |
 | `docs/` | Instrucciones para cada compañero, análisis de los VLM y guía de instalación |
+
 
 ## Mapa y coordenadas
 
@@ -121,7 +134,7 @@ python src/main.py 3 --trampas    # sin Ollama: percepción perfecta con trampas
   cilindro. Tamaño: pequeño (4 cm) o grande (6 cm).
 - **Cesta**: detrás del brazo, subida 15 cm sobre un soporte. Un paquete cada vez.
 
-## Cámaras
+## Cámaras y sensores
 
 | Nombre | Dónde | Para qué |
 |---|---|---|
@@ -129,6 +142,7 @@ python src/main.py 3 --trampas    # sin Ollama: percepción perfecta con trampas
 | `robot/frontal` | Mástil delantero del robot | Navegar y reconocer casas |
 | `robot/wrist` | Muñeca del brazo | Ajuste fino al coger y soltar |
 | `cam_urbanizacion` | Fija, a 18 m de altura | Mapa aéreo de la urbanización: `reparto.py` la usa para localizar las casas y planificar la ruta |
+| LiDAR 2D (`env.lidar()`) | Centro del robot, a 30 cm del suelo | 360 rayos (uno por grado) hasta 6 m: detecta a las personas por las piernas, también por los lados y por detrás |
 
 ## Cómo usar el Entorno
 
@@ -145,12 +159,16 @@ env.cerrar()
 
 Con `visor=False` va sin ventana y todo lo rápido que pueda (para datasets y evaluaciones).
 
+Con `peatones=N` (solo en `"reparto"` y `"completa"`) aparecen N peatones.
+
 **Simulación**: `env.paso(n)`, `env.reset()`, `env.abierto()`, `env.cerrar()`, `env.tiempo`.
 
 **Sensores**:
 - `env.camara(nombre)` → imagen RGB (480 × 640 × 3). Con `profundidad=True` → metros por píxel.
 - `env.pixel_a_mundo(camara, u, v, profundidad)` → punto (x, y, z) del mundo que se ve en ese píxel.
 - `env.mundo_a_pixel(camara, punto)` → píxel (u, v) donde aparece un punto.
+- `env.lidar()` → (ángulos, distancias): 360 rayos en ejes del robot (0 = delante, positivo = izquierda).
+- `env.dibujar(grupos)` → pinta puntos en el visor (para depurar lo que ve el robot).
 
 **Base** (`env.base`): `mover(vx, vy, wz)` (vx adelante, vy izquierda en ejes del robot, wz giro;
 máx. 0.5 m/s y 1 rad/s), `parar()`, `pose()` → (x, y, th) en el mundo.
@@ -169,16 +187,20 @@ máx. 0.5 m/s y 1 rad/s), `parar()`, `pose()` → (x, y, th) en el mundo.
 
 | Script | Qué enseña |
 |---|---|
-| `python src/main.py 3` | El sistema completo con chat y VLM (`--trampas` para usarlo sin Ollama) |
-| `python src/demo_triangulacion_vlm.py 3 rojo` | Localizar un paquete en 3D con el VLM, con imágenes de depuración |
-| `python src/ejemplo_entorno.py` | Plantilla mínima: mirar → decidir → avanzar, con una máquina de estados |
-| `python src/demo_coger.py 3 rojo` | Coger un paquete con el brazo y dejarlo en la cesta |
-| `python src/demo_pixeles.py 3` | Píxel ↔ punto 3D con la cámara cenital (error < 1.5 mm) |
-| `python src/demo_etiquetas.py 3` | Etiquetas automáticas (recuadros) de paquetes y casas para datasets |
-| `python src/demo_base.py` | Mover la base por velocidad |
-| `python src/demo_reparto.py` | Recorrer la calle con un paquete en la cesta |
-| `python src/demo_robot.py` | Mover brazo, pinza y base a mano |
-| `python src/ver_paquetes.py 3` / `ver_reparto.py 3` | Ver cada escena y guardar lo que ven sus cámaras en `capturas/` |
+| `python src/main.py 3` | El sistema completo con chat, VLM y 5 peatones (`--trampas` sin Ollama, `--peatones 0` sin peatones) |
+| `python src/demos/ejemplo_entorno.py` | Plantilla mínima: mirar → decidir → avanzar, con una máquina de estados |
+| `python src/demos/demo_triangulacion_vlm.py 3 rojo` | Localizar un paquete en 3D con el VLM, con imágenes de depuración |
+| `python src/demos/demo_coger.py 3 rojo` | Coger un paquete con el brazo y dejarlo en la cesta |
+| `python src/demos/demo_pixeles.py 3` | Píxel ↔ punto 3D con la cámara cenital (error < 1.5 mm) |
+| `python src/demos/demo_etiquetas.py 3` | Etiquetas automáticas (recuadros) de paquetes y casas para datasets |
+| `python src/demos/demo_peatones.py 3` | Peatones y robot sin esquivar: cuenta los choques |
+| `python src/demos/demo_lidar.py 3` | El LiDAR detectando personas (rojo) y casas (gris) en el visor |
+| `python src/demos/demo_reactivo.py 3 6` | Navegación reactiva: cede el paso y esquiva; la terminal dice qué decide en cada momento |
+| `python src/demos/demo_base.py` | Mover la base por velocidad |
+| `python src/demos/demo_reparto.py` | Recorrer la calle con un paquete en la cesta |
+| `python src/demos/demo_robot.py` | Mover brazo, pinza y base a mano |
+| `python src/demos/ver_paquetes.py 3` / `ver_reparto.py 3` | Ver cada escena y guardar lo que ven sus cámaras en `capturas/` |
+| `python src/evaluar_peatones.py 10 6` | Evaluación sin/con navegación reactiva (10 semillas, 6 peatones) |
 
 ## Contrato de funciones
 
@@ -228,6 +250,10 @@ Lo que no se dice va a `None`. Colores, formas y tamaños, siempre en masculino 
   (`env.distancia_entrega(casa, nombre_paquete)`).
 - Evaluar con muchas semillas (por ejemplo, 100) sin visor y dar porcentajes de éxito.
 - Comparar con las trampas (percepción perfecta) para medir cuánto error mete la parte de IA.
+- **Seguridad con peatones** (`python src/evaluar_peatones.py 10 6`): choques (robot a menos de
+  0.6 m de un peatón, entre centros), distancia mínima y tiempo de un recorrido con dos entregas.
+  Resultado: sin navegación reactiva, 18 choques (1/10 recorridos sin choques); con ella,
+  3 choques (8/10 sin choques), a cambio de tardar ~96 s en lugar de ~69 s.
 
 ## Limitaciones conocidas
 
@@ -236,9 +262,15 @@ Lo que no se dice va a `None`. Colores, formas y tamaños, siempre en masculino 
 - Cada consulta al VLM tarda unos segundos (depende del ordenador): el robot "piensa" antes de actuar.
 - Los resultados del VLM pueden variar entre ejecuciones; para evaluar, usar muchas semillas.
 - Los cilindros grandes a veces se escurren de la pinza.
+- Los peatones no ven al robot (no se apartan): todo el esfuerzo de evitar el choque es del robot.
+- El LiDAR ve a las personas por las piernas: la velocidad estimada es ruidosa, por eso las
+  decisiones se basan sobre todo en normas y no en predicciones finas.
 
 ## Licencias
 
 El modelo del TidyBot (`assets/tidybot/`) viene de
 [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) y conserva su licencia
 (ver `assets/tidybot/LICENSE`).
+
+El peatón (`assets/peaton.xml`) está basado en el humanoide de MuJoCo
+([DeepMind](https://github.com/google-deepmind/mujoco), licencia Apache 2.0).
