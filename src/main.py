@@ -1,5 +1,6 @@
 """Programa principal: el robot repartidor obedece ordenes por chat usando VLM en Ollama.
-Uso: python src/main.py 3 [--modelo qwen2.5vl:7b]
+Uso: python src/main.py 3 [--modelo qwen3.5:4b]
+     python src/main.py 3 --trampas     (sin Ollama: percepcion perfecta con trampas.py)
 """
 import argparse
 import os
@@ -9,8 +10,19 @@ from escena import PUNTO_RECOGIDA
 from interprete import interpretar
 from paqueteria import coger, dejar
 from reparto import ir_a_casa, volver_a_paqueteria
+import trampas
 from trampas import la_casa
 from vlm_ollama import ErrorOllama, get_modelo, verificar_ollama
+
+def usar_trampas():
+    """Cambia las funciones de IA por las de trampas.py: percepcion perfecta y sin Ollama.
+    Sirve para hacer demos sin el modelo y como referencia al evaluar."""
+    global interpretar, coger, dejar, ir_a_casa, volver_a_paqueteria
+    coger, dejar = trampas.coger, trampas.dejar
+    ir_a_casa, volver_a_paqueteria = trampas.ir_a_casa, trampas.volver_a_paqueteria
+
+    def interpretar(texto, imagenes=None, estado=None):   # el de trampas no usa imagenes ni estado
+        return trampas.interpretar(texto)
 
 
 def preguntar(texto):
@@ -81,15 +93,22 @@ def main():
     parser = argparse.ArgumentParser(description="Robot repartidor con VLM en Ollama")
     parser.add_argument("semilla", nargs="?", type=int, default=3, help="Semilla de la escena")
     parser.add_argument("--modelo", default=None, help="Nombre del modelo VLM en Ollama")
+    parser.add_argument("--trampas", action="store_true",
+                        help="Usar trampas.py en vez de los VLM (no necesita Ollama)")
     args = parser.parse_args()
 
-    try:
-        modelo_activo = verificar_ollama(args.modelo)
-    except ErrorOllama as exc:
-        print(f"Error al iniciar Ollama: {exc}")
-        return
+    if args.trampas:
+        usar_trampas()
+        print("Modo trampas: percepcion perfecta, sin Ollama.")
+    else:
+        try:
+            modelo_activo = verificar_ollama(args.modelo)
+        except ErrorOllama as exc:
+            print(f"Error al iniciar Ollama: {exc}")
+            print("Puedes probar sin Ollama con: python src/main.py --trampas")
+            return
+        print(f"Usando modelo VLM en Ollama: {modelo_activo}")
 
-    print(f"Usando modelo VLM en Ollama: {modelo_activo}")
     env = Entorno("completa", semilla=args.semilla, visor=True)
     estado = {"llevo": None}
     print("Robot: Hola! Soy el robot repartidor. Que quieres que haga?")
