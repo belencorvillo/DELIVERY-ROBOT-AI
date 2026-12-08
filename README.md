@@ -1,7 +1,10 @@
 # Robot repartidor — Trabajo de IA (MUAR, UPM)
 
-Robot móvil (Stanford TidyBo) que recibe órdenes en lenguaje natural por chat, recoge paquetes en una zona
-de paquetería y los entrega en la puerta de casas de una urbanización. Simulado en MuJoCo 4.0.1.
+Robot móvil (Stanford TidyBot: base omnidireccional + brazo Kinova Gen3 de 7 articulaciones +
+pinza Robotiq 2F-85) que recibe órdenes en lenguaje natural por chat, recoge paquetes en una zona
+de paquetería y los entrega en la puerta de casas de una urbanización. La percepción y la
+comprensión de órdenes usan un modelo de visión y lenguaje (VLM) local con Ollama.
+Simulado en MuJoCo 4.0.1.
 
 ```
 Tú: "Coge el paquete rojo y llévalo a la casa verde"
@@ -13,26 +16,41 @@ Robot: Tengo el paquete... Voy a la casa verde... Paquete entregado. ¿Qué más
 ## Instalación (Windows, PowerShell)
 
 ```powershell
-git clone <URL-DEL-REPO>
-cd robot_reparto
+git clone https://github.com/belencorvillo/DELIVERY-ROBOT-AI.git
+cd DELIVERY-ROBOT-AI
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-- Python: el mismo para los tres (ahora mismo 3.14).
+**Ollama y el modelo de visión** (desde cualquier terminal, no hace falta el `.venv`):
+
+1. Instalar Ollama desde https://ollama.com y abrirlo (se queda como icono junto al reloj).
+2. Descargar el modelo (varios GB):
+
+```powershell
+ollama pull qwen3.5:4b
+```
+
+Comprobar con `ollama list`. Se puede usar otro modelo con `--modelo nombre`.
+
+- Python: el mismo para todos (ahora mismo 3.14).
 - Si PowerShell bloquea `Activate.ps1`: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
 - Si VS Code subraya los `import`: Ctrl+Shift+P → "Python: Select Interpreter" → `.venv`.
-- Si añadís librerías (scikit-learn, torch…), añadidlas también a `requirements.txt`.
 
-Prueba rápida: `python src/main.py 3` (se abre el visor y el robot te habla por la terminal).
+**Prueba rápida:**
+
+```powershell
+python src/main.py 3              # con el VLM (necesita Ollama abierto)
+python src/main.py 3 --trampas    # sin Ollama: percepción perfecta con trampas.py
+```
 
 ## Arquitectura
 
 ```
           "Coge el rojo y llévalo a la casa verde"
                           │
-              interpretar(texto)            ← interprete.py   (LLM)
+     interpretar(texto, imagen, estado)     ← interprete.py   (VLM)
                           │  lista de tareas
                           ▼
                 main.py  (orquestador)      ← chat + ejecuta tareas una a una + "¿Qué más?"
@@ -41,7 +59,8 @@ Prueba rápida: `python src/main.py 3` (se abre el visor y el robot te habla por
    coger / dejar     ir_a_casa /         (preguntar al
    (paqueteria.py)   volver_a_paqueteria  usuario si hay
                      (reparto.py)          dudas)
-          └───────────────┼──────────────────┘
+          │               │
+          └──── vlm_ollama.py ──── Ollama (modelo de visión local)
                           ▼
                  Entorno  (entorno.py)      ← ÚNICA puerta a la simulación
         cámaras · base · brazo · píxel↔3D · cesta · métricas
@@ -51,9 +70,13 @@ Prueba rápida: `python src/main.py 3` (se abre el visor y el robot te habla por
 
 - **`Entorno`** esconde todo lo de MuJoCo. Las lógicas solo hablan con él.
 - **Contrato:** cada parte entrega unas funciones con nombre, entradas y salidas fijas (ver abajo).
-- **`trampas.py`:** versión "de mentira" de todas las funciones del contrato. Hacen trampa
-  (le preguntan la respuesta al simulador) para que `main.py` funcione, pero no tiene lógica de IA ni percepción detrás.
-  Cada compañero sustituye las suyas por las de verdad, y en `main.py` solo cambia el `import`.
+- **VLM:** un único modelo en Ollama hace tres cosas: entender la orden (`interprete.py`),
+  reconocer los paquetes (`paqueteria.py` + `triangulacion_vlm.py`) y las casas (`reparto.py`).
+  Detalles en `docs/analisis_vlm.md`.
+- **`trampas.py`:** versión "de mentira" de las funciones del contrato, que le pregunta la
+  respuesta al simulador (percepción perfecta). Se usa con `python src/main.py --trampas` para
+  hacer demos sin Ollama y como referencia al evaluar. Además tiene utilidades que usan las
+  versiones de verdad (navegar, esperar al brazo, cesta…).
 
 ## Estructura
 
@@ -65,10 +88,15 @@ Prueba rápida: `python src/main.py 3` (se abre el visor y el robot te habla por
 | `src/escena.py` | Monta las escenas: paquetes, casas (colores barajados), robot con cesta y cámara frontal |
 | `src/robot.py` | `Base` (moverse por velocidad) y `Brazo` (ángulos, cinemática inversa, pinza) |
 | `src/entorno.py` | **`Entorno`: lo único que deben usar las lógicas** |
-| `src/trampas.py` | Versiones trampa del contrato + utilidades reutilizables (navegar, esperar al brazo, cesta…) |
-| `src/main.py` | Programa principal: chat + orquestador |
+| `src/interprete.py` | `interpretar`: orden en lenguaje natural (+ imagen y estado) → lista de tareas, con el VLM |
+| `src/paqueteria.py` | `detectar_paquetes`, `coger`, `dejar`: percepción de paquetes con VLM + brazo |
+| `src/reparto.py` | `detectar_casas`, `ir_a_casa`, `volver_a_paqueteria`: mapa aéreo + VLM + navegación |
+| `src/triangulacion_vlm.py` | Localización 3D de paquetes a partir de varias cámaras RGB y el VLM |
+| `src/vlm_ollama.py` | Cliente de Ollama compartido: elegir modelo y hacer consultas con respuesta JSON |
+| `src/trampas.py` | Versiones trampa del contrato (modo `--trampas`) + utilidades reutilizables |
+| `src/main.py` | Programa principal: chat + orquestador (con VLM o con `--trampas`) |
 | `src/demo_*.py`, `src/ver_*.py`, `src/ejemplo_entorno.py` | Demos y ejemplos (ver tabla de demos) |
-| `docs/` | Instrucciones para cada compañero |
+| `docs/` | Instrucciones para cada compañero, análisis de los VLM y guía de instalación |
 
 ## Mapa y coordenadas
 
@@ -100,7 +128,7 @@ Prueba rápida: `python src/main.py 3` (se abre el visor y el robot te habla por
 | `cam_cenital` | Fija, a 1 m sobre el tablón | Ver y localizar los 6 paquetes |
 | `robot/frontal` | Mástil delantero del robot | Navegar y reconocer casas |
 | `robot/wrist` | Muñeca del brazo | Ajuste fino al coger y soltar |
-| `cam_urbanizacion` | Fija, a 18 m de altura | Solo para depurar y para la memoria (el robot no la usa) |
+| `cam_urbanizacion` | Fija, a 18 m de altura | Mapa aéreo de la urbanización: `reparto.py` la usa para localizar las casas y planificar la ruta |
 
 ## Cómo usar el Entorno
 
@@ -141,7 +169,8 @@ máx. 0.5 m/s y 1 rad/s), `parar()`, `pose()` → (x, y, th) en el mundo.
 
 | Script | Qué enseña |
 |---|---|
-| `python src/main.py 3` | El sistema completo con chat (de momento con trampas) |
+| `python src/main.py 3` | El sistema completo con chat y VLM (`--trampas` para usarlo sin Ollama) |
+| `python src/demo_triangulacion_vlm.py 3 rojo` | Localizar un paquete en 3D con el VLM, con imágenes de depuración |
 | `python src/ejemplo_entorno.py` | Plantilla mínima: mirar → decidir → avanzar, con una máquina de estados |
 | `python src/demo_coger.py 3 rojo` | Coger un paquete con el brazo y dejarlo en la cesta |
 | `python src/demo_pixeles.py 3` | Píxel ↔ punto 3D con la cámara cenital (error < 1.5 mm) |
@@ -165,7 +194,7 @@ usuario). Si necesita preguntar algo, usa `preguntar(texto)` → respuesta del u
 | `reparto.py` | `detectar_casas(env)` | lista de `{"color", "punto", "confianza"}` |
 | `reparto.py` | `ir_a_casa(env, color, preguntar)` | `{"exito", "mensaje", "punto_entrega"}` |
 | `reparto.py` | `volver_a_paqueteria(env)` | `{"exito", "mensaje"}` |
-| `interprete.py` | `interpretar(texto)` | `{"tareas": [...], "error": None o texto}` |
+| `interprete.py` | `interpretar(texto, imagenes=None, estado=None)` | `{"tareas": [...], "error": None o texto}` |
 
 Tareas de `interpretar`: `{"accion": "coger", "paquete": {"color", "forma", "tamano"}}`,
 `{"accion": "entregar", "casa": color}`, `{"accion": "volver"}`, `{"accion": "terminar"}`.
@@ -204,6 +233,9 @@ Lo que no se dice va a `None`. Colores, formas y tamaños, siempre en masculino 
 
 - La base se desliza (no simula ruedas) y el TidyBot no anda como Spot: simplificaciones.
 - La posición del robot es exacta (localización perfecta); en un robot real tendría error.
+- Cada consulta al VLM tarda unos segundos (depende del ordenador): el robot "piensa" antes de actuar.
+- Los resultados del VLM pueden variar entre ejecuciones; para evaluar, usar muchas semillas.
+- Los cilindros grandes a veces se escurren de la pinza.
 
 ## Licencias
 
