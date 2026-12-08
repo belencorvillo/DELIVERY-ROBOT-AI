@@ -15,7 +15,10 @@ from entorno import Entorno
 from navegacion_reactiva import navegar_reactivo
 
 DISTANCIA_CHOQUE = 0.6
-RECORRIDO = [(0.8, -0.6, 0.0), (13.0, -0.6, 0.0), (0.8, -0.6, np.pi)]   # salir, ida hasta la ultima casa y vuelta
+# Salir, ir a la puerta de la casa_1 (norte), luego a la de la casa_5 (sur) y volver.
+# En las puertas el robot pisa la acera, donde pasean los peatones.
+RECORRIDO = [(0.8, -0.6, 0.0), (9.0, -0.6, np.pi / 2), (9.0, 0.9, np.pi / 2), (9.0, -0.6, 0.0),
+             (13.0, -0.6, -np.pi / 2), (13.0, -2.1, -np.pi / 2), (13.0, -0.6, np.pi), (0.8, -0.6, np.pi)]
 
 
 def ajustar_angulo(a):
@@ -73,7 +76,7 @@ def main():
             resultados[nombre].append(r)
             print(f"semilla {semilla:2d} | {nombre:21} | choques {r[0]} | "
                   f"distancia minima {r[1]:.2f} m | tiempo {r[2]:5.1f} s")
-    print(f"\nRESUMEN ({n_semillas} semillas, {peatones} peatones, ida y vuelta por la calle)")
+    print(f"\nRESUMEN ({n_semillas} semillas, {peatones} peatones, recorrido con dos entregas)")
     for nombre, filas in resultados.items():
         choques = sum(f[0] for f in filas)
         sin_choque = sum(f[0] == 0 for f in filas)

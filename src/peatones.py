@@ -1,8 +1,10 @@
-"""Peatones que cruzan la calle por los pasos de cebra.
+"""Peatones: los dos primeros cruzan una y otra vez por el primer paso de cebra;
+el resto pasean al azar por las aceras (y a veces cruzan a la otra acera por un paso de cebra).
 
-Cada peaton es una "marioneta": no tiene fisica propia. En cada paso de simulacion
-el código le coloca la posicion (cruzando de una acera a otra) y la postura de piernas
-y brazos (un ciclo de andar hecho con senos). Todo depende de semillas aleatorias.
+Cada peaton es una "marioneta": no tiene fisica propia. Al crearlo se le genera, con la semilla,
+una RUTA (una lista de tramos: andar de un punto a otro o quedarse parado). En cada paso de
+simulacion Python le coloca donde le toca segun esa ruta, mirando hacia donde anda, con la
+postura de piernas y brazos de un ciclo de andar hecho con senos.
 """
 import numpy as np
 import mujoco
@@ -11,6 +13,10 @@ RUTA_PEATON = "assets/peaton.xml"
 
 PASOS_DE_CEBRA = [3.0, 7.0, 11.0, 15.0]   # x de cada paso de cebra (entre las casas)
 Y_ACERA_NORTE, Y_ACERA_SUR = 1.5, -2.7    # de donde a donde cruzan
+ACERAS = {"norte": (0.95, 1.85), "sur": (-3.05, -2.15)}   # franja (y) por la que se pasea
+X_MIN, X_MAX = 1.0, 18.0                  # a lo largo de la calle
+CRUZAN_EN_EL_PRIMERO = 2                  # cuantos peatones cruzan sin parar por el primer paso
+DURACION_RUTA = 900.0                     # s de ruta generada (despues se repite)
 ALTURA_TORSO = 1.282                      # altura del torso con las piernas rectas
 LONGITUD_ZANCADA = 1.3                    # metros que avanza en un ciclo completo (dos pasos)
 
@@ -22,22 +28,79 @@ PIEZAS_PANTALON = ["cintura_baja", "pelvis", "muslo_der", "muslo_izq", "espinill
 ARTICULACIONES = ["cadera", "rodilla", "tobillo", "hombro", "codo"]
 
 
+def _ruta_cruzando(rng, x, velocidad):
+    """Cruza de una acera a otra por x, espera un poco, vuelve... Lista de tramos (p0, p1, duracion)."""
+    norte, sur = np.array([x, Y_ACERA_NORTE]), np.array([x, Y_ACERA_SUR])
+    tramos, t, desde, hasta = [], 0.0, norte, sur
+    while t < DURACION_RUTA:
+        espera = rng.uniform(1.0, 6.0)
+        cruce = np.linalg.norm(hasta - desde) / velocidad
+        tramos += [(desde, desde, espera), (desde, hasta, cruce)]
+        t += espera + cruce
+        desde, hasta = hasta, desde
+    return tramos
+
+
+def _ruta_paseando(rng, velocidad):
+    """Pasea por las aceras: va a un punto al azar, se para un rato, elige otro...
+    A veces (25 %) cruza a la otra acera por el paso de cebra mas cercano."""
+    acera = rng.choice(list(ACERAS))
+
+    def punto_en(acera, cerca_de=None):
+        y0, y1 = ACERAS[acera]
+        x = rng.uniform(X_MIN, X_MAX) if cerca_de is None else \
+            np.clip(cerca_de + rng.uniform(-4, 4), X_MIN, X_MAX)
+        return np.array([x, rng.uniform(y0, y1)])
+
+    aqui = punto_en(acera)
+    tramos, t = [], 0.0
+    while t < DURACION_RUTA:
+        if rng.random() < 0.25:                                  # cruzar a la otra acera
+            xc = min(PASOS_DE_CEBRA, key=lambda c: abs(c - aqui[0])) + rng.uniform(-0.3, 0.3)
+            otra = "sur" if acera == "norte" else "norte"
+            borde_aqui = np.array([xc, Y_ACERA_NORTE if acera == "norte" else Y_ACERA_SUR])
+            borde_alli = np.array([xc, Y_ACERA_NORTE if otra == "norte" else Y_ACERA_SUR])
+            puntos = [borde_aqui, borde_alli, punto_en(otra, xc)]
+            acera = otra
+        else:                                                    # pasear por la misma acera
+            puntos = [punto_en(acera, aqui[0])]
+        for destino in puntos:
+            duracion = max(np.linalg.norm(destino - aqui) / velocidad, 1e-3)
+            tramos.append((aqui, destino, duracion))
+            t += duracion
+            aqui = destino
+        espera = rng.uniform(0.0, 4.0)                           # pararse un rato
+        tramos.append((aqui, aqui, espera))
+        t += espera
+    return tramos
+
+
 def generar_peatones(semilla, numero=4):
-    """Decide al azar como es cada peaton: por que paso de cebra cruza, a que velocidad,
-    cuando empieza y cuanto espera en la acera antes de volver a cruzar."""
+    """Decide al azar como es cada peaton y genera su ruta. Los CRUZAN_EN_EL_PRIMERO primeros
+    cruzan por el primer paso de cebra; el resto pasean por las aceras."""
     rng = np.random.default_rng([semilla, 2])   # flujo aleatorio propio
-    pasos = rng.permutation(PASOS_DE_CEBRA)
     peatones = []
     for i in range(numero):
-        peatones.append({
+        velocidad = float(rng.uniform(0.8, 1.3))               # m/s (una persona anda a ~1.2)
+        if i < CRUZAN_EN_EL_PRIMERO:
+            tipo, tramos = "cruza", _ruta_cruzando(rng, PASOS_DE_CEBRA[0] + rng.uniform(-0.3, 0.3), velocidad)
+        else:
+            tipo, tramos = "pasea", _ruta_paseando(rng, velocidad)
+        p = {
             "nombre": f"peaton_{i}",
-            "x": float(pasos[i % len(pasos)] + rng.uniform(-0.3, 0.3)),
-            "velocidad": float(rng.uniform(0.8, 1.3)),     # m/s (una persona anda a ~1.2)
-            "espera": float(rng.uniform(1.0, 6.0)),        # s parado en la acera antes de volver
-            "desfase": float(rng.uniform(0, 20)),          # s: para que no salgan todos a la vez
+            "tipo": tipo,
+            "velocidad": velocidad,
+            "desfase": float(rng.uniform(0, 20)),          # s: para que no vayan todos sincronizados
             "camiseta": ROPA[rng.integers(len(ROPA))],
             "pantalon": PANTALONES[rng.integers(len(PANTALONES))],
-        })
+        }
+        # La ruta, en arrays para encontrar rapido el tramo de cada instante
+        duraciones = np.array([d for _, _, d in tramos])
+        p["_fin"] = np.cumsum(duraciones)
+        p["_ini"] = p["_fin"] - duraciones
+        p["_desde"] = np.array([a for a, _, _ in tramos])
+        p["_hasta"] = np.array([b for _, b, _ in tramos])
+        peatones.append(p)
     return peatones
 
 
@@ -49,7 +112,7 @@ def anadir_peatones(spec, peatones):
             modelo.geom(pieza).rgba = p["camiseta"]
         for pieza in PIEZAS_PANTALON:
             modelo.geom(pieza).rgba = p["pantalon"]
-        marco = spec.worldbody.add_frame(pos=[p["x"], Y_ACERA_NORTE, 0])
+        marco = spec.worldbody.add_frame(pos=[p["_desde"][0][0], p["_desde"][0][1], 0])
         spec.attach(modelo, frame=marco, prefix=p["nombre"] + "/")
 
 
@@ -64,21 +127,18 @@ def anadir_pasos_de_cebra(spec):
 
 
 def _donde_esta(p, t):
-    """Posicion (y), sentido (+1 hacia el norte, -1 hacia el sur) y si anda, en el instante t.
-    Va de una acera a otra, espera, vuelve, espera..."""
-    cruce = (Y_ACERA_NORTE - Y_ACERA_SUR) / p["velocidad"]   # segundos en cruzar
-    ciclo = 2 * (cruce + p["espera"])
-    s = (t + p["desfase"]) % ciclo
-    if s < p["espera"]:                                       # esperando en la acera norte
-        return Y_ACERA_NORTE, -1, False
-    s -= p["espera"]
-    if s < cruce:                                             # cruzando hacia el sur
-        return Y_ACERA_NORTE - p["velocidad"] * s, -1, True
-    s -= cruce
-    if s < p["espera"]:                                       # esperando en la acera sur
-        return Y_ACERA_SUR, +1, False
-    s -= p["espera"]
-    return Y_ACERA_SUR + p["velocidad"] * s, +1, True         # cruzando hacia el norte
+    """Posicion (x, y), hacia donde mira (rad) y si esta andando, en el instante t."""
+    s = (t + p["desfase"]) % p["_fin"][-1]
+    i = int(np.searchsorted(p["_fin"], s, side="right"))      # en que tramo esta
+    i = min(i, len(p["_fin"]) - 1)
+    desde, hasta = p["_desde"][i], p["_hasta"][i]
+    duracion = p["_fin"][i] - p["_ini"][i]
+    avance = (s - p["_ini"][i]) / duracion if duracion > 0 else 1.0
+    posicion = desde + (hasta - desde) * avance
+    andando = np.linalg.norm(hasta - desde) > 1e-6
+    if andando:
+        p["_mirando"] = float(np.arctan2(*(hasta - desde)[::-1]))   # hacia donde anda
+    return posicion, p.get("_mirando", -np.pi / 2), andando
 
 
 def _postura(fase, andando):
@@ -112,12 +172,11 @@ def mover_peatones(modelo, datos, peatones, t):
     """Coloca a cada peaton (posicion y postura) en el instante t. Llamar en cada paso."""
     for p in peatones:
         _direcciones(modelo, p)
-        y, sentido, andando = _donde_esta(p, t)
+        (x, y), giro, andando = _donde_esta(p, t)
         fase = 2 * np.pi * (t + p["desfase"]) * p["velocidad"] / LONGITUD_ZANCADA
         angulos, bajada = _postura(fase, andando)
-        giro = -np.pi / 2 if sentido < 0 else np.pi / 2               # mira hacia donde va
         i = p["_raiz_qpos"]
-        datos.qpos[i:i + 7] = [p["x"], y, ALTURA_TORSO - bajada, np.cos(giro / 2), 0, 0, np.sin(giro / 2)]
+        datos.qpos[i:i + 7] = [x, y, ALTURA_TORSO - bajada, np.cos(giro / 2), 0, 0, np.sin(giro / 2)]
         datos.qvel[p["_raiz_qvel"]:p["_raiz_qvel"] + 6] = 0
         for articulacion, (der, izq) in angulos.items():
             datos.qpos[p["_qpos"][(articulacion, "der")]] = der
