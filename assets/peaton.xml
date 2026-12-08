@@ -1,0 +1,79 @@
+<mujoco model="peaton">
+  <!-- Peaton basado en el humanoide oficial de MuJoCo (DeepMind, licencia Apache 2.0):
+       https://github.com/google-deepmind/mujoco/blob/main/model/humanoid/humanoid.xml
+       Simplificado: sin suelo, luces, motores ni camaras.
+       El código le marca la postura en cada paso-->
+  <default>
+    <default class="peaton">
+      <geom type="capsule" contype="0" conaffinity="0" group="1" rgba="0.2 0.25 0.45 1"/>
+      <joint type="hinge" limited="false" damping="0" stiffness="0" armature="0.01"/>
+      <default class="muslo"><geom size=".06"/></default>
+      <default class="espinilla"><geom fromto="0 0 0 0 0 -.3" size=".049"/></default>
+      <default class="pie"><geom size=".027" rgba="0.15 0.12 0.1 1"/></default>
+      <default class="brazo"><geom size=".04"/></default>
+      <default class="antebrazo"><geom size=".031"/></default>
+      <default class="piel"><geom rgba="0.87 0.7 0.55 1"/></default>
+    </default>
+  </default>
+
+  <worldbody>
+    <body name="torso" pos="0 0 1.282" childclass="peaton">
+      <freejoint name="raiz"/>
+      <geom name="torso" fromto="0 -.07 0 0 .07 0" size=".07"/>
+      <geom name="cintura_alta" fromto="-.01 -.06 -.12 -.01 .06 -.12" size=".06"/>
+      <body name="cabeza" pos="0 0 .19">
+        <geom name="cabeza" type="sphere" size=".09" class="piel"/>
+      </body>
+      <body name="cintura_baja" pos="-.01 0 -.26">
+        <geom name="cintura_baja" fromto="0 -.06 0 0 .06 0" size=".06"/>
+        <body name="pelvis" pos="0 0 -.165">
+          <geom name="pelvis" fromto="-.02 -.07 0 -.02 .07 0" size=".09"/>
+          <body name="muslo_der" pos="0 -.1 -.04">
+            <joint name="cadera_der" axis="0 1 0"/>
+            <geom name="muslo_der" fromto="0 0 0 0 .01 -.34" class="muslo"/>
+            <body name="espinilla_der" pos="0 .01 -.4">
+              <joint name="rodilla_der" pos="0 0 .02" axis="0 -1 0"/>
+              <geom name="espinilla_der" class="espinilla"/>
+              <body name="pie_der" pos="0 0 -.39">
+                <joint name="tobillo_der" pos="0 0 .08" axis="0 1 0"/>
+                <geom name="pie1_der" fromto="-.07 -.01 0 .14 -.03 0" class="pie"/>
+                <geom name="pie2_der" fromto="-.07 .01 0 .14 .03 0" class="pie"/>
+              </body>
+            </body>
+          </body>
+          <body name="muslo_izq" pos="0 .1 -.04">
+            <joint name="cadera_izq" axis="0 1 0"/>
+            <geom name="muslo_izq" fromto="0 0 0 0 -.01 -.34" class="muslo"/>
+            <body name="espinilla_izq" pos="0 -.01 -.4">
+              <joint name="rodilla_izq" pos="0 0 .02" axis="0 -1 0"/>
+              <geom name="espinilla_izq" class="espinilla"/>
+              <body name="pie_izq" pos="0 0 -.39">
+                <joint name="tobillo_izq" pos="0 0 .08" axis="0 1 0"/>
+                <geom name="pie1_izq" fromto="-.07 -.01 0 .14 -.03 0" class="pie"/>
+                <geom name="pie2_izq" fromto="-.07 .01 0 .14 .03 0" class="pie"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="brazo_der" pos="0 -.17 .06">
+        <joint name="hombro_der" axis="0 1 0"/>
+        <geom name="brazo_der" fromto="0 0 0 0 -.02 -.26" class="brazo"/>
+        <body name="antebrazo_der" pos="0 -.02 -.28">
+          <joint name="codo_der" axis="0 1 0"/>
+          <geom name="antebrazo_der" fromto="0 0 0 0 0 -.22" class="antebrazo"/>
+          <geom name="mano_der" type="sphere" size=".04" pos="0 0 -.26" class="piel"/>
+        </body>
+      </body>
+      <body name="brazo_izq" pos="0 .17 .06">
+        <joint name="hombro_izq" axis="0 1 0"/>
+        <geom name="brazo_izq" fromto="0 0 0 0 .02 -.26" class="brazo"/>
+        <body name="antebrazo_izq" pos="0 .02 -.28">
+          <joint name="codo_izq" axis="0 1 0"/>
+          <geom name="antebrazo_izq" fromto="0 0 0 0 0 -.22" class="antebrazo"/>
+          <geom name="mano_izq" type="sphere" size=".04" pos="0 0 -.26" class="piel"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>

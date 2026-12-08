@@ -95,6 +95,8 @@ def main():
     parser.add_argument("--modelo", default=None, help="Nombre del modelo VLM en Ollama")
     parser.add_argument("--trampas", action="store_true",
                         help="Usar trampas.py en vez de los VLM (no necesita Ollama)")
+    parser.add_argument("--peatones", type=int, default=0,
+                        help="Numero de peatones que cruzan la calle (por defecto ninguno)")
     args = parser.parse_args()
 
     if args.trampas:
@@ -109,7 +111,7 @@ def main():
             return
         print(f"Usando modelo VLM en Ollama: {modelo_activo}")
 
-    env = Entorno("completa", semilla=args.semilla, visor=True)
+    env = Entorno("completa", semilla=args.semilla, visor=True, peatones=args.peatones)
     estado = {"llevo": None}
     print("Robot: Hola! Soy el robot repartidor. Que quieres que haga?")
 

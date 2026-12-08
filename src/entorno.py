@@ -28,6 +28,7 @@ import numpy as np
 from escena import (construir_escena_pick, construir_escena_reparto,construir_escena_completa, colocar_robot,
                     PUNTO_RECOGIDA, distancia_entrega)
 from robot import Base, Brazo
+from peatones import generar_peatones, mover_peatones
 
 def region_principal(mascara):
     """Se queda con la region conectada principal de la mascara, quitando los pixeles
@@ -56,16 +57,20 @@ def region_principal(mascara):
 
 
 class Entorno:
-    def __init__(self, escena, semilla=0, visor=False, ancho=640, alto=480):
-        """escena: "pick", "reparto" o "completa". visor=True abre la ventana y va a velocidad real."""
+    def __init__(self, escena, semilla=0, visor=False, ancho=640, alto=480, peatones=0):
+        """escena: "pick", "reparto" o "completa". visor=True abre la ventana y va a velocidad real.
+        peatones: cuantos peatones cruzan la calle (solo en "reparto" y "completa")."""
         self.escena = escena
         self.semilla = semilla
+        if peatones and escena == "pick":
+            raise ValueError('La escena "pick" no tiene calle: los peatones van en "reparto" o "completa"')
+        self.peatones = generar_peatones(semilla, peatones) if peatones else []
         if escena == "pick":
             self.modelo, self.paquetes = construir_escena_pick(semilla)
         elif escena == "reparto":
-            self.modelo, self.casas, self.paquete = construir_escena_reparto(semilla)
+            self.modelo, self.casas, self.paquete = construir_escena_reparto(semilla, peatones=self.peatones)
         elif escena == "completa":
-            self.modelo, self.paquetes, self.casas = construir_escena_completa(semilla)
+            self.modelo, self.paquetes, self.casas = construir_escena_completa(semilla, peatones=self.peatones)
         else:
             raise ValueError(f"Escena desconocida: {escena}")
 
@@ -85,7 +90,10 @@ class Entorno:
         self.base.parar()
         self.brazo.objetivo, self.brazo.cola = None, []
         for _ in range(250):  # medio segundo para que todo se asiente
+            mover_peatones(self.modelo, self.datos, self.peatones, self.datos.time)
             mujoco.mj_step(self.modelo, self.datos)
+        mover_peatones(self.modelo, self.datos, self.peatones, self.datos.time)
+        mujoco.mj_forward(self.modelo, self.datos)
         self._inicio_real = time.time() - self.datos.time
         if self._visor is not None:
             self._visor.sync()   # que el visor muestre ya al robot en su sitio
@@ -95,6 +103,7 @@ class Entorno:
         for _ in range(n):
             self.base.paso()
             self.brazo.paso()
+            mover_peatones(self.modelo, self.datos, self.peatones, self.datos.time)
             mujoco.mj_step(self.modelo, self.datos)
         if self._visor is not None:
             self._visor.sync()
@@ -203,6 +212,14 @@ class Entorno:
             etiqueta["mascara"] = mascara
             visibles.append(etiqueta)
         return imagen, visibles
+
+    def distancia_a_peatones(self):
+        """Distancia en el suelo (m) del centro del robot al peaton mas cercano (inf si no hay).
+        SOLO para evaluar: la logica tiene que detectarlos con sus sensores."""
+        robot = self.datos.body("robot/base_link").xpos[:2]
+        distancias = [np.linalg.norm(self.datos.body(p["nombre"] + "/torso").xpos[:2] - robot)
+                      for p in self.peatones]
+        return float(min(distancias)) if distancias else float("inf")
 
     def distancia_entrega(self, casa, paquete="paquete_carga"):
         """A cuantos metros esta un paquete del punto de entrega de una casa (numero 0-5)."""

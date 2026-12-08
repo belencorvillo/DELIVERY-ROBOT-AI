@@ -3,6 +3,7 @@ import numpy as np
 import mujoco
 
 from paquetes import generar_paquetes, anadir_paquetes, COLORES
+from peatones import anadir_peatones, anadir_pasos_de_cebra
 
 RUTA_ROBOT = "assets/tidybot/tidybot.xml"
 
@@ -111,7 +112,7 @@ def anadir_casas(spec, casas):
         spec.attach(casa, frame=marco, prefix=f"casa_{i}/")
 
 
-def construir_escena_reparto(semilla, ruta="escenas/escena_reparto.xml"):
+def construir_escena_reparto(semilla, ruta="escenas/escena_reparto.xml", peatones=()):
     """Escena de reparto: urbanizacion con casas pintadas y robot con un paquete en la cesta."""
     spec = mujoco.MjSpec.from_file(ruta)
     casas = generar_casas(semilla)
@@ -124,6 +125,10 @@ def construir_escena_reparto(semilla, ruta="escenas/escena_reparto.xml"):
     paquete["pos"] = [x - CESTA_ATRAS * np.cos(th), y - CESTA_ATRAS * np.sin(th)]
     paquete["giro"] = th
     anadir_paquetes(spec, [paquete], altura=ALTURA_CESTA)
+
+    if peatones:
+        anadir_pasos_de_cebra(spec)
+        anadir_peatones(spec, peatones)
 
     anadir_robot(spec)
     return spec.compile(), casas, paquete
@@ -138,12 +143,17 @@ def distancia_entrega(modelo, datos, casa, paquete="paquete_carga"):
 
 
 # ---------------- Escena completa ----------------
-def construir_escena_completa(semilla, ruta="escenas/escena_completa.xml"):
+def construir_escena_completa(semilla, ruta="escenas/escena_completa.xml", peatones=()):
     """Todo junto: 6 paquetes en el tablon, urbanizacion con casas pintadas y robot."""
     spec = mujoco.MjSpec.from_file(ruta)
     paquetes = generar_paquetes(semilla)
     anadir_paquetes(spec, paquetes)
     casas = generar_casas(semilla)
     anadir_casas(spec, casas)
+
+    if peatones:
+     anadir_pasos_de_cebra(spec)
+     anadir_peatones(spec, peatones)
+    
     anadir_robot(spec)
     return spec.compile(), paquetes, casas
