@@ -5,7 +5,9 @@ Uso: python src/demo_lidar.py 3          (semilla)
 En el visor: puntos grises = paredes de casas (estan en el mapa), puntos rojos = algo que NO
 esta en el mapa (una persona) y una bola roja encima de cada persona detectada.
 """
+import os
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # para importar desde src/
 
 from entorno import Entorno
 from obstaculos import detectar_obstaculos, dibujar_obstaculos

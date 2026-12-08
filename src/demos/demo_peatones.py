@@ -5,7 +5,9 @@ Uso: python src/demo_peatones.py 3          (semilla)
 Sirve para ver el problema que resolvera el control reactivo: el robot va recto
 y se mide lo cerca que pasa de los peatones (con la verdad del simulador, solo para evaluar).
 """
+import os
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # para importar desde src/
 
 from entorno import Entorno
 from trampas import navegar_a

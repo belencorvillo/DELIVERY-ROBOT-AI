@@ -3,6 +3,7 @@ Uso: python src/ver_paquetes.py 3
 """
 import os
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # para importar desde src/
 
 import mujoco
 import mujoco.viewer

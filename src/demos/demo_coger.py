@@ -1,7 +1,11 @@
 """Demo: coge un paquete del tablon y lo deja en la cesta (usando la version trampa de coger).
 Uso: python src/demo_coger.py 3 rojo      (semilla, color del paquete)
 """
+import os
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # para importar desde src/
+
+
 
 from entorno import Entorno
 from trampas import coger

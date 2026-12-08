@@ -1,6 +1,10 @@
 """Ejemplo de uso del Entorno: plantilla para las logicas de cada compi.
 Uso: python src/ejemplo_entorno.py
 """
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # para importar desde src/
+
 from entorno import Entorno
 
 env = Entorno("reparto", semilla=3, visor=True)

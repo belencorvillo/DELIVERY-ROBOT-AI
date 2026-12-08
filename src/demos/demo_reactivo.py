@@ -5,7 +5,9 @@ Uso: python src/demo_reactivo.py 3          (semilla)
 En la terminal se ve cada cambio de comportamiento (avanzar, ceder, apartarse, emergencia).
 En el visor, lo que ve el LiDAR: gris = casas, rojo = personas.
 """
+import os
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # para importar desde src/
 
 from entorno import Entorno
 from navegacion_reactiva import navegar_reactivo

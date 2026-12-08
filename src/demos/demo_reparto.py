@@ -1,6 +1,10 @@
 """Demo: el robot lleva el paquete por la calle hasta quedar frente a la casa_1.
 Uso: python src/demo_reparto.py
 """
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # para importar desde src/
+
 import time
 
 import mujoco

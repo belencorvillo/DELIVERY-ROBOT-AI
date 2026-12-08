@@ -1,12 +1,9 @@
 """Demo: etiquetas automaticas (recuadros) para generar datasets.
-Uso: python src/demo_etiquetas.py 3
-
-Guarda dos imagenes en capturas/ con un recuadro y su etiqueta encima de cada objeto:
-  - paqueteria (camara cenital): color, forma y tamano de cada paquete
-  - urbanizacion (camara frontal, con el robot ya mirando a la calle): color de cada casa
+...
 """
 import os
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # para importar desde src/
 
 from PIL import Image, ImageDraw
 
